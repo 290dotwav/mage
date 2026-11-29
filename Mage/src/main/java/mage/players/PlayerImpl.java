@@ -54,6 +54,7 @@ import mage.game.permanent.Permanent;
 import mage.game.permanent.PermanentCard;
 import mage.game.permanent.PermanentToken;
 import mage.game.permanent.token.SquirrelToken;
+import mage.game.stack.PaidCost;
 import mage.game.stack.Spell;
 import mage.game.stack.StackAbility;
 import mage.game.stack.StackObject;
@@ -188,6 +189,15 @@ public abstract class PlayerImpl implements Player, Serializable {
     protected Map<UUID, Set<MageIdentifier>> castSourceIdWithAlternateMana = new HashMap<>();
     protected Map<UUID, Map<MageIdentifier, ManaCosts<ManaCost>>> castSourceIdManaCosts = new HashMap<>();
     protected Map<UUID, Map<MageIdentifier, Costs<Cost>>> castSourceIdCosts = new HashMap<>();
+
+    // The mana cost each spell would be cast for, as the last getPlayable found it: spell ability id ->
+    // its cost after adjustX and every cost modification (reductions, increases, commander tax), written
+    // by PaidCost.toCast ("{0}" when nothing is left to pay). canPlay computes that cost on a copy and
+    // used to throw it away; it is kept here so getPlayableObjects can tell it (PlayableObjectRecord.cost).
+    // « Et la réduction de coût la dedans ? » (the owner, 29 November, Metalwork Colossus shown {11}
+    // with 17 mana value of noncreature artifacts out): the site showed the printed cost.
+    // GUI only, never copied nor serialized: it belongs to one getPlayable call, cleared when the next starts.
+    private transient Map<UUID, String> playableCosts;
 
     // indicates that the player is in mana payment phase
     protected boolean payManaMode = false;
@@ -3874,6 +3884,11 @@ public abstract class PlayerImpl implements Player, Serializable {
         if (availableMana != null) {
             // TODO: need research, why it look at availableMana here - can delete condition?
             game.getContinuousEffects().costModification(copy, game);
+            if (copy instanceof SpellAbility) {
+                // the normal cast's cost as it will be charged, kept for getPlayableObjects (playableCosts);
+                // an alternative cost (below) is not told: its record keeps the normal cast's cost
+                playableCosts().put(copy.getId(), PaidCost.toCast(copy.getManaCostsToPay()));
+            }
         }
         boolean canBeCastRegularly = true;
         Set<MageIdentifier> allowedIdentifiers = null;
@@ -4403,6 +4418,7 @@ public abstract class PlayerImpl implements Player, Serializable {
             return playable;
         }
 
+        playableCosts().clear(); // filled again by canPlay below, read by getPlayableObjects
         Game game = originalGame.createSimulationForPlayableCalc();
         ManaOptions availableMana = getManaAvailable(game); // get available mana options (mana pool and conditional mana added (but conditional still lose condition))
         if (hidden && fromZone.match(Zone.HAND)) {
@@ -4625,7 +4641,16 @@ public abstract class PlayerImpl implements Player, Serializable {
                 throw new IllegalStateException("Wrong code usage: ability without source id");
             }
         }
-        return new PlayableObjectsList(playableObjects);
+        return new PlayableObjectsList(playableObjects, new HashMap<>(playableCosts()));
+    }
+
+    /** The costs canPlay found during the last getPlayable, by spell ability id ({@link #playableCosts}). */
+    private Map<UUID, String> playableCosts() {
+        if (playableCosts == null) {
+            // ConcurrentHashMap: a view can be built for this player on another thread than the game's
+            playableCosts = new java.util.concurrent.ConcurrentHashMap<>();
+        }
+        return playableCosts;
     }
 
     private void putToPlayableObjects(Map<UUID, List<ActivatedAbility>> playableObjects, UUID objectId, ActivatedAbility ability) {
