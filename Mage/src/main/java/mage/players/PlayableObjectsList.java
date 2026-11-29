@@ -22,6 +22,14 @@ public class PlayableObjectsList implements Serializable, Copyable<PlayableObjec
         load(playableObjects);
     }
 
+    /**
+     * @param costs spell ability id -> the mana cost that cast will be charged, as getPlayable found it
+     *              (see {@link PlayableObjectRecord#getCost()})
+     */
+    public PlayableObjectsList(Map<UUID, List<ActivatedAbility>> playableObjects, Map<UUID, String> costs) {
+        load(playableObjects, costs);
+    }
+
     protected PlayableObjectsList(final PlayableObjectsList source) {
         source.objects.entrySet().forEach(entry -> {
             this.objects.put(entry.getKey(), entry.getValue().copy());
@@ -34,9 +42,13 @@ public class PlayableObjectsList implements Serializable, Copyable<PlayableObjec
     }
 
     public void load(Map<UUID, List<ActivatedAbility>> playableObjects) {
+        load(playableObjects, null);
+    }
+
+    public void load(Map<UUID, List<ActivatedAbility>> playableObjects, Map<UUID, String> costs) {
         objects.clear();
         playableObjects.forEach((objectId, list) -> {
-            objects.put(objectId, new PlayableObjectStats(list));
+            objects.put(objectId, new PlayableObjectStats(list, costs));
         });
     }
 

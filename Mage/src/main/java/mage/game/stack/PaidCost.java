@@ -224,6 +224,34 @@ public final class PaidCost {
         return (anyGeneric && (generic > 0 || rest.length() == 0) ? "{" + generic + "}" : "") + rest;
     }
 
+    /**
+     * The mana cost a spell will be cast for, before it is cast: {@code costs} is a spell ability's
+     * {@code getManaCostsToPay()} after X adjusters and cost modification, as {@code PlayerImpl.canPlay}
+     * computes it to decide the spell is playable (reductions, increases, commander tax). Written as
+     * {@link #getCost()} is, generic mana summed into one symbol, with {X} kept while X is not announced
+     * ("{X}{R}"), and "{0}" when nothing is left to pay (Metalwork Colossus with eleven or more mana
+     * value of noncreature artifacts out). Told to the web client as {@code PlayableObjectRecord.cost}:
+     * « Et la réduction de coût la dedans ? » (the owner, 29 November).
+     */
+    public static String toCast(ManaCosts<ManaCost> costs) {
+        int generic = 0;
+        StringBuilder x = new StringBuilder();
+        StringBuilder rest = new StringBuilder();
+        for (ManaCost part : costs) {
+            if (part instanceof VariableManaCost) {
+                x.append(part.getText());
+                continue;
+            }
+            if (part instanceof GenericManaCost) {
+                generic += part.manaValue();
+                continue;
+            }
+            rest.append(part.getText());
+        }
+        String text = x + (generic > 0 ? "{" + generic + "}" : "") + rest;
+        return text.isEmpty() ? "{0}" : text;
+    }
+
     /** The ability whose costs were paid to put {@code object} on the stack, or null when nothing is paid for it. */
     private static Ability paidAbility(StackObject object) {
         if (object == null || object.isCopy()) {
