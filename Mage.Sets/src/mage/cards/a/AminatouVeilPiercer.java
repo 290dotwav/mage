@@ -1,29 +1,20 @@
 package mage.cards.a;
 
 import mage.MageInt;
-import mage.abilities.Ability;
-import mage.abilities.common.SimpleStaticAbility;
-import mage.abilities.costs.mana.ManaCost;
-import mage.abilities.costs.mana.ManaCosts;
-import mage.abilities.effects.ContinuousEffectImpl;
+import mage.abilities.effects.common.continuous.GainMiracleAbilityAllEffect;
 import mage.abilities.effects.keyword.SurveilEffect;
-import mage.abilities.keyword.MiracleAbility;
 import mage.abilities.triggers.BeginningOfUpkeepTriggeredAbility;
-import mage.cards.Card;
 import mage.cards.CardImpl;
 import mage.cards.CardSetInfo;
-import mage.constants.*;
-import mage.game.Game;
-import mage.players.Player;
-import mage.util.CardUtil;
-import mage.watchers.common.MiracleWatcher;
+import mage.constants.CardType;
+import mage.constants.SubType;
+import mage.constants.SuperType;
+import mage.filter.StaticFilters;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
 
 /**
- * @author ClaudeMTG
+ * @author JayDi85
  */
 public final class AminatouVeilPiercer extends CardImpl {
 
@@ -40,8 +31,7 @@ public final class AminatouVeilPiercer extends CardImpl {
         this.addAbility(new BeginningOfUpkeepTriggeredAbility(new SurveilEffect(2)));
 
         // Each enchantment card in your hand has miracle. Its miracle cost is equal to its mana cost reduced by {4}.
-        // (the watcher is needed even if no card had miracle when the game began)
-        this.addAbility(new SimpleStaticAbility(new AminatouVeilPiercerEffect()), new MiracleWatcher());
+        this.addAbility(GainMiracleAbilityAllEffect.makeAbility(StaticFilters.FILTER_CARD_ENCHANTMENT, 4));
     }
 
     private AminatouVeilPiercer(final AminatouVeilPiercer card) {
@@ -51,53 +41,5 @@ public final class AminatouVeilPiercer extends CardImpl {
     @Override
     public AminatouVeilPiercer copy() {
         return new AminatouVeilPiercer(this);
-    }
-}
-
-class AminatouVeilPiercerEffect extends ContinuousEffectImpl {
-
-    private final Map<UUID, MiracleAbility> miracleAbilities = new HashMap<>();
-
-    AminatouVeilPiercerEffect() {
-        super(Duration.WhileOnBattlefield, Layer.AbilityAddingRemovingEffects_6, SubLayer.NA, Outcome.AddAbility);
-        staticText = "each enchantment card in your hand has miracle. "
-                + "Its miracle cost is equal to its mana cost reduced by {4}. "
-                + "<i>(You may cast a card for its miracle cost when you draw it "
-                + "if it's the first card you drew this turn.)</i>";
-    }
-
-    private AminatouVeilPiercerEffect(final AminatouVeilPiercerEffect effect) {
-        super(effect);
-        this.miracleAbilities.putAll(effect.miracleAbilities);
-    }
-
-    @Override
-    public AminatouVeilPiercerEffect copy() {
-        return new AminatouVeilPiercerEffect(this);
-    }
-
-    @Override
-    public boolean apply(Game game, Ability source) {
-        Player controller = game.getPlayer(source.getControllerId());
-        if (controller == null) {
-            return false;
-        }
-        for (Card card : controller.getHand().getCards(game)) {
-            if (!card.isEnchantment(game)) {
-                continue;
-            }
-            MiracleAbility ability = miracleAbilities.computeIfAbsent(
-                    card.getId(), k -> new MiracleAbility(getMiracleCost(card, game))
-            );
-            game.getState().addOtherAbility(card, ability, false);
-        }
-        return true;
-    }
-
-    private static String getMiracleCost(Card card, Game game) {
-        ManaCosts<ManaCost> costs = card.getSpellAbility() == null
-                ? card.getManaCost()
-                : card.getSpellAbility().getManaCosts();
-        return CardUtil.reduceCost(costs.copy(), 4).getText();
     }
 }
