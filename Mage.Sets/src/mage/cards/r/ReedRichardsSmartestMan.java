@@ -14,20 +14,16 @@ import mage.constants.Outcome;
 import mage.constants.PhaseStep;
 import mage.constants.SubType;
 import mage.constants.SuperType;
-import mage.constants.WatcherScope;
 import mage.game.Game;
 import mage.game.events.GameEvent;
 import mage.players.Player;
-import mage.watchers.Watcher;
+import mage.watchers.common.CardsDrawnDuringDrawStepWatcher;
+import mage.watchers.common.CardsDrawnThisTurnWatcher;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /**
- * @author Claude
+ * @author DarioBarrabinoDev
  */
 public final class ReedRichardsSmartestMan extends CardImpl {
 
@@ -46,11 +42,13 @@ public final class ReedRichardsSmartestMan extends CardImpl {
 
         // You have no maximum hand size.
         this.addAbility(new SimpleStaticAbility(new MaximumHandSizeControllerEffect(
-                Integer.MAX_VALUE, Duration.WhileOnBattlefield, MaximumHandSizeControllerEffect.HandSizeModification.SET
+                Integer.MAX_VALUE, Duration.WhileOnBattlefield,
+                MaximumHandSizeControllerEffect.HandSizeModification.SET
         )));
 
         // The first time you would draw a card each turn except the first card you draw during each of your draw steps, you draw four cards instead.
-        this.addAbility(new SimpleStaticAbility(new ReedRichardsSmartestManEffect()), new ReedRichardsSmartestManWatcher());
+        this.addAbility(new SimpleStaticAbility(new ReedRichardsSmartestManReplacementEffect()),
+                new CardsDrawnDuringDrawStepWatcher());
     }
 
     private ReedRichardsSmartestMan(final ReedRichardsSmartestMan card) {
@@ -63,21 +61,30 @@ public final class ReedRichardsSmartestMan extends CardImpl {
     }
 }
 
-class ReedRichardsSmartestManEffect extends ReplacementEffectImpl {
+class ReedRichardsSmartestManReplacementEffect extends ReplacementEffectImpl {
 
-    ReedRichardsSmartestManEffect() {
-        super(Duration.WhileOnBattlefield, Outcome.DrawCard);
-        staticText = "the first time you would draw a card each turn except the first card you draw " +
-                "during each of your draw steps, you draw four cards instead";
+    ReedRichardsSmartestManReplacementEffect() {
+        super(Duration.WhileOnBattlefield, Outcome.Neutral);
+        staticText = "The first time you would draw a card each turn except the first card " +
+                "you draw during each of your draw steps, you draw four cards instead";
     }
 
-    private ReedRichardsSmartestManEffect(final ReedRichardsSmartestManEffect effect) {
+    private ReedRichardsSmartestManReplacementEffect(final ReedRichardsSmartestManReplacementEffect effect) {
         super(effect);
     }
 
     @Override
-    public ReedRichardsSmartestManEffect copy() {
-        return new ReedRichardsSmartestManEffect(this);
+    public ReedRichardsSmartestManReplacementEffect copy() {
+        return new ReedRichardsSmartestManReplacementEffect(this);
+    }
+
+    @Override
+    public boolean replaceEvent(GameEvent event, Ability source, Game game) {
+        Player controller = game.getPlayer(source.getControllerId());
+        if (controller != null) {
+            controller.drawCards(4, source, game, event);
+        }
+        return true;
     }
 
     @Override
@@ -87,84 +94,23 @@ class ReedRichardsSmartestManEffect extends ReplacementEffectImpl {
 
     @Override
     public boolean applies(GameEvent event, Ability source, Game game) {
-        return event.getPlayerId().equals(source.getControllerId())
-                && ReedRichardsSmartestManWatcher.isFirstCountedDraw(event.getPlayerId(), game);
-    }
-
-    @Override
-    public boolean replaceEvent(GameEvent event, Ability source, Game game) {
-        Player controller = game.getPlayer(source.getControllerId());
-        if (controller == null) {
+        if (!event.getPlayerId().equals(source.getControllerId())) {
             return false;
         }
-        ReedRichardsSmartestManWatcher.markReplaced(controller.getId(), game);
-        controller.drawCards(4, source, game, event);
-        return true;
-    }
-}
-
-/**
- * Tracks, for each player and turn, the draws that are not the first card drawn during that player's draw step.
- */
-class ReedRichardsSmartestManWatcher extends Watcher {
-
-    private final Map<UUID, Integer> drawStepDraws = new HashMap<>();
-    private final Map<UUID, Integer> countedDraws = new HashMap<>();
-    private final Set<UUID> replaced = new HashSet<>();
-
-    ReedRichardsSmartestManWatcher() {
-        super(WatcherScope.GAME);
-    }
-
-    @Override
-    public void watch(GameEvent event, Game game) {
-        if (event.getType() != GameEvent.EventType.DREW_CARD || event.getPlayerId() == null) {
-            return;
-        }
-        UUID playerId = event.getPlayerId();
-        if (isOwnDrawStep(playerId, game)) {
-            int before = drawStepDraws.getOrDefault(playerId, 0);
-            drawStepDraws.put(playerId, before + 1);
-            if (before == 0) {
-                // the first card drawn during that player's draw step doesn't count
-                return;
-            }
-        }
-        countedDraws.merge(playerId, 1, Integer::sum);
-    }
-
-    @Override
-    public void reset() {
-        super.reset();
-        drawStepDraws.clear();
-        countedDraws.clear();
-        replaced.clear();
-    }
-
-    private static boolean isOwnDrawStep(UUID playerId, Game game) {
-        return game.isActivePlayer(playerId)
-                && game.getPhase() != null
-                && game.getPhase().getStep() != null
-                && game.getPhase().getStep().getType() == PhaseStep.DRAW;
-    }
-
-    /**
-     * @return true if the draw the player would make now is the first one this turn
-     * that isn't the first card drawn during their draw step
-     */
-    static boolean isFirstCountedDraw(UUID playerId, Game game) {
-        ReedRichardsSmartestManWatcher watcher = game.getState().getWatcher(ReedRichardsSmartestManWatcher.class);
-        if (watcher == null || watcher.replaced.contains(playerId)
-                || watcher.countedDraws.getOrDefault(playerId, 0) > 0) {
+        CardsDrawnDuringDrawStepWatcher drawStepWatcher = game.getState().getWatcher(CardsDrawnDuringDrawStepWatcher.class);
+        CardsDrawnThisTurnWatcher turnWatcher = game.getState().getWatcher(CardsDrawnThisTurnWatcher.class);
+        if (drawStepWatcher == null || turnWatcher == null) {
             return false;
         }
-        return !(isOwnDrawStep(playerId, game) && watcher.drawStepDraws.getOrDefault(playerId, 0) == 0);
-    }
-
-    static void markReplaced(UUID playerId, Game game) {
-        ReedRichardsSmartestManWatcher watcher = game.getState().getWatcher(ReedRichardsSmartestManWatcher.class);
-        if (watcher != null) {
-            watcher.replaced.add(playerId);
+        int drawnInDrawStep = drawStepWatcher.getAmountCardsDrawn(event.getPlayerId());
+        // the first card drawn in the controller's own draw step is excepted, so it's never replaced
+        if (game.isActivePlayer(event.getPlayerId())
+                && game.getPhase().getStep().getType() == PhaseStep.DRAW
+                && drawnInDrawStep == 0) {
+            return false;
         }
+        // that excepted card doesn't use up the once per turn application either
+        int exceptedDraw = drawnInDrawStep > 0 ? 1 : 0;
+        return turnWatcher.getCardsDrawnThisTurn(event.getPlayerId()) == exceptedDraw;
     }
 }
