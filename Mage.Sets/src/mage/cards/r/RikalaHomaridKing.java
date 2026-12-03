@@ -4,33 +4,40 @@ import mage.MageInt;
 import mage.Mana;
 import mage.abilities.Ability;
 import mage.abilities.common.SimpleStaticAbility;
+import mage.abilities.common.TapForManaAllTriggeredManaAbility;
+import mage.abilities.condition.Condition;
+import mage.abilities.condition.common.SourceHasCounterCondition;
+import mage.abilities.decorator.ConditionalOneShotEffect;
 import mage.abilities.dynamicvalue.common.CountersSourceCount;
 import mage.abilities.dynamicvalue.common.StaticValue;
-import mage.abilities.effects.OneShotEffect;
+import mage.abilities.effects.common.RemoveAllCountersSourceEffect;
 import mage.abilities.effects.common.continuous.BoostControlledEffect;
+import mage.abilities.effects.common.counter.AddCountersSourceEffect;
 import mage.abilities.effects.mana.BasicManaEffect;
-import mage.abilities.mana.TriggeredManaAbility;
+import mage.abilities.effects.mana.ManaEffect;
 import mage.abilities.triggers.BeginningOfUpkeepTriggeredAbility;
 import mage.cards.CardImpl;
 import mage.cards.CardSetInfo;
 import mage.constants.CardType;
 import mage.constants.Duration;
-import mage.constants.Outcome;
+import mage.constants.SetTargetPointer;
 import mage.constants.SubType;
 import mage.constants.SuperType;
-import mage.constants.Zone;
 import mage.counters.CounterType;
-import mage.game.Game;
-import mage.game.events.GameEvent;
-import mage.game.events.TappedForManaEvent;
-import mage.game.permanent.Permanent;
+import mage.filter.FilterPermanent;
+import mage.filter.common.FilterControlledLandPermanent;
 
 import java.util.UUID;
 
 /**
- * @author Claude
+ * @author DarioBarrabinoDev
  */
 public final class RikalaHomaridKing extends CardImpl {
+
+    private static final FilterPermanent filter = new FilterControlledLandPermanent(SubType.ISLAND, "you tap an Island");
+
+    private static final Condition conditionFour = new SourceHasCounterCondition(CounterType.TIDE, 4);
+    private static final Condition conditionThree = new SourceHasCounterCondition(CounterType.TIDE, 3);
 
     public RikalaHomaridKing(UUID ownerId, CardSetInfo setInfo) {
         super(ownerId, setInfo, new CardType[]{CardType.CREATURE}, "{1}{G}{U}");
@@ -41,16 +48,25 @@ public final class RikalaHomaridKing extends CardImpl {
         this.power = new MageInt(0);
         this.toughness = new MageInt(4);
 
-        // At the beginning of your upkeep, put a tide counter on Rikala. Then if there are four or more tide counters on Rikala, remove them.
-        this.addAbility(new BeginningOfUpkeepTriggeredAbility(new RikalaHomaridKingEffect()));
+        // At the beginning of your upkeep, put a tide counter on Rikala, Homarid King.
+        // Then if there are four or more tide counters on Rikala, Homarid King, remove them.
+        Ability ability = new BeginningOfUpkeepTriggeredAbility(new AddCountersSourceEffect(CounterType.TIDE.createInstance()));
+        ability.addEffect(new ConditionalOneShotEffect(
+                new RemoveAllCountersSourceEffect(CounterType.TIDE), conditionFour,
+                "Then if there are four or more tide counters on {this}, remove them"
+        ));
+        this.addAbility(ability);
 
-        // Creatures you control get +1/+0 for each tide counter on Rikala.
+        // Creatures you control get +1/+0 for each tide counter on Rikala, Homarid King.
         this.addAbility(new SimpleStaticAbility(new BoostControlledEffect(
                 new CountersSourceCount(CounterType.TIDE), StaticValue.get(0), Duration.WhileOnBattlefield
-        ).setText("creatures you control get +1/+0 for each tide counter on {this}")));
+        )));
 
-        // Whenever you tap an Island for mana, if there are three or more tide counters on Rikala, add an additional {U}.
-        this.addAbility(new RikalaHomaridKingManaAbility());
+        // Whenever you tap an Island for mana, if there are three or more tide counters on Rikala, Homarid King, add an additional {U}.
+        this.addAbility(new TapForManaAllTriggeredManaAbility(
+                (ManaEffect) new BasicManaEffect(Mana.BlueMana(1)).setText("add an additional {U}"),
+                filter, SetTargetPointer.NONE
+        ).withInterveningIf(conditionThree));
     }
 
     private RikalaHomaridKing(final RikalaHomaridKing card) {
@@ -60,75 +76,5 @@ public final class RikalaHomaridKing extends CardImpl {
     @Override
     public RikalaHomaridKing copy() {
         return new RikalaHomaridKing(this);
-    }
-}
-
-class RikalaHomaridKingEffect extends OneShotEffect {
-
-    RikalaHomaridKingEffect() {
-        super(Outcome.Benefit);
-        staticText = "put a tide counter on {this}. Then if there are four or more tide counters on {this}, remove them";
-    }
-
-    private RikalaHomaridKingEffect(final RikalaHomaridKingEffect effect) {
-        super(effect);
-    }
-
-    @Override
-    public RikalaHomaridKingEffect copy() {
-        return new RikalaHomaridKingEffect(this);
-    }
-
-    @Override
-    public boolean apply(Game game, Ability source) {
-        Permanent permanent = source.getSourcePermanentIfItStillExists(game);
-        if (permanent == null) {
-            return false;
-        }
-        permanent.addCounters(CounterType.TIDE.createInstance(), source, game);
-        int tide = permanent.getCounters(game).getCount(CounterType.TIDE);
-        if (tide >= 4) {
-            permanent.removeCounters(CounterType.TIDE.getName(), tide, source, game);
-        }
-        return true;
-    }
-}
-
-class RikalaHomaridKingManaAbility extends TriggeredManaAbility {
-
-    RikalaHomaridKingManaAbility() {
-        super(Zone.BATTLEFIELD, new BasicManaEffect(Mana.BlueMana(1)), false);
-    }
-
-    private RikalaHomaridKingManaAbility(final RikalaHomaridKingManaAbility ability) {
-        super(ability);
-    }
-
-    @Override
-    public boolean checkEventType(GameEvent event, Game game) {
-        return event.getType() == GameEvent.EventType.TAPPED_FOR_MANA;
-    }
-
-    @Override
-    public boolean checkTrigger(GameEvent event, Game game) {
-        if (!isControlledBy(event.getPlayerId())) {
-            return false;
-        }
-        Permanent rikala = getSourcePermanentIfItStillExists(game);
-        if (rikala == null || rikala.getCounters(game).getCount(CounterType.TIDE) < 3) {
-            return false;
-        }
-        Permanent permanent = ((TappedForManaEvent) event).getPermanent();
-        return permanent != null && permanent.hasSubtype(SubType.ISLAND, game);
-    }
-
-    @Override
-    public RikalaHomaridKingManaAbility copy() {
-        return new RikalaHomaridKingManaAbility(this);
-    }
-
-    @Override
-    public String getRule() {
-        return "Whenever you tap an Island for mana, if there are three or more tide counters on {this}, add an additional {U}.";
     }
 }
