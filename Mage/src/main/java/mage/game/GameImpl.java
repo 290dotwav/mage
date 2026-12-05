@@ -4492,8 +4492,8 @@ public abstract class GameImpl implements Game {
             rollbackCount++;
             playerList.setCurrent(state.getPlayerByOrderId());
             outcomesAfterRollback(then);
-            savedStates.clear();
-            gameStates.clear();
+            // same as upstream's rollback above: the bookmarks go, the replay history stays
+            clearAllBookmarks();
             if (point.getKind() == RollbackPoints.Kind.STEP) {
                 // a combat damage step deals its damage before any priority (510.1-510.3): it is
                 // gone back to at the priority before it, the attackers still attacking
