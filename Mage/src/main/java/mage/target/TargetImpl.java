@@ -594,9 +594,9 @@ public abstract class TargetImpl implements Target {
     }
 
     @Override
-    public List<? extends TargetImpl> getTargetOptions(Ability source, Game game) {
+    public List<? extends TargetImpl> getTargetOptions(UUID abilityControllerId, Ability source, Game game) {
         List<TargetImpl> options = new ArrayList<>();
-        Set<UUID> possibleTargets = possibleTargets(source.getControllerId(), source, game);
+        Set<UUID> possibleTargets = possibleTargets(abilityControllerId, source, game);
 
         // optimizations for less memory/cpu consumptions
         int maxPossibleTargetsToSimulate = Math.min(TargetOptimization.AI_MAX_POSSIBLE_TARGETS_TO_CHOOSE, possibleTargets.size()); // see TargetAmount
@@ -714,6 +714,11 @@ public abstract class TargetImpl implements Target {
             return targets.keySet().iterator().next();
         }
         return null;
+    }
+
+    @Override
+    public final boolean canTarget(UUID id, Ability source, Game game) {
+        return canTarget(source == null ? null : source.getControllerId(), id, source, game);
     }
 
     @Override

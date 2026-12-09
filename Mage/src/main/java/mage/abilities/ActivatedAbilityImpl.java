@@ -129,7 +129,7 @@ public abstract class ActivatedAbilityImpl extends AbilityImpl implements Activa
                 .asThough(sourceId,
                         AsThoughEffectType.ACTIVATE_AS_INSTANT,
                         this,
-                        controllerId,
+                        playerId,
                         game
                 );
         boolean asInstant = !approvingObjects.isEmpty()
