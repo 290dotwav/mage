@@ -102,15 +102,15 @@ class HelmutZemoMastermindEffect extends OneShotEffect {
                 || !controller.chooseUse(outcome, "Cast " + card.getLogName() + '?', source, game)) {
             return false;
         }
-        FixedTarget fixedTarget = new FixedTarget(card, game);
         game.getState().setValue("PlayFromNotOwnHandZone" + card.getId(), Boolean.TRUE);
         boolean cast = CardUtil.castSingle(controller, source, game, card, false, null);
         game.getState().setValue("PlayFromNotOwnHandZone" + card.getId(), null);
         if (!cast) {
             return false;
         }
+        // the target pointer follows the spell on the stack, so it is made after the cast
         ContinuousEffect effect = new ThatSpellGraveyardExileReplacementEffect(true);
-        effect.setTargetPointer(fixedTarget);
+        effect.setTargetPointer(new FixedTarget(card, game));
         game.addEffect(effect, source);
         Permanent permanent = source.getSourcePermanentIfItStillExists(game);
         if (permanent != null) {
