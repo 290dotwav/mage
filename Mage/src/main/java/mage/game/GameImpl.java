@@ -3169,7 +3169,7 @@ public abstract class GameImpl implements Game {
                     || !(perm.hasSubtype(SubType.AURA, this) || perm.hasSubtype(SubType.EQUIPMENT, this) || perm.hasSubtype(SubType.FORTIFICATION, this)))) {
                 Player attachedToPlayer = getPlayer(perm.getAttachedTo());
                 if (attachedToPlayer != null && attachedToPlayer.removeAttachment(perm, null, this)) {
-                    somethingHappened = true;
+                    somethingHappened.set(true);
                 }
             }
             if (perm.isLegendary(this) && perm.legendRuleApplies()) {
