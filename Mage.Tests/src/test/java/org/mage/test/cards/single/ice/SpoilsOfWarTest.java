@@ -2,39 +2,48 @@ package org.mage.test.cards.single.ice;
 
 import mage.constants.PhaseStep;
 import mage.constants.Zone;
-import mage.counters.CounterType;
 import org.junit.Test;
-import org.mage.test.serverside.base.CardTestPlayerBase;
+import org.mage.test.serverside.base.CardTestCommander4Players;
 
-/**
- * @author Claude
- */
-public class SpoilsOfWarTest extends CardTestPlayerBase {
-
-    private static final String spoils = "Spoils of War";
+public class SpoilsOfWarTest extends CardTestCommander4Players {
 
     @Test
-    public void test_XIsOpponentsArtifactAndCreatureCards() {
-        addCard(Zone.BATTLEFIELD, playerA, "Swamp", 4);
+    public void testBasic() {
+        addCard(Zone.BATTLEFIELD, playerA, "Swamp", 10);
+        addCard(Zone.GRAVEYARD, playerB, "Balduvian Bears", 3);
+        addCard(Zone.GRAVEYARD, playerB, "Solemn Simulacrum");
+        addCard(Zone.BATTLEFIELD, playerA, "Balduvian Bears");
         addCard(Zone.BATTLEFIELD, playerA, "Grizzly Bears");
-        addCard(Zone.BATTLEFIELD, playerA, "Hill Giant");
-        addCard(Zone.HAND, playerA, spoils);
-        addCard(Zone.GRAVEYARD, playerB, "Ornithopter"); // artifact creature: counts once
-        addCard(Zone.GRAVEYARD, playerB, "Grizzly Bears", 2);
-        addCard(Zone.GRAVEYARD, playerB, "Island"); // doesn't count
-        addCard(Zone.GRAVEYARD, playerA, "Hill Giant", 3); // your own graveyard doesn't count
+        addCard(Zone.HAND, playerA, "Spoils of War");
 
-        castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, spoils);
-        setChoice(playerA, "PlayerB"); // the opponent whose graveyard sets X
-        addTargetAmount(playerA, "Grizzly Bears", 2);
-        addTargetAmount(playerA, "Hill Giant", 1);
+        castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Spoils of War");
+        setChoice(playerA, playerB.getName());
+        addTargetAmount(playerA, "Balduvian Bears", 3);
+        addTargetAmount(playerA, "Grizzly Bears", 1);
 
         setStrictChooseMode(true);
-        setStopAt(1, PhaseStep.END_TURN);
+        setStopAt(1, PhaseStep.PRECOMBAT_MAIN);
         execute();
 
-        assertCounterCount(playerA, "Grizzly Bears", CounterType.P1P1, 2);
-        assertCounterCount(playerA, "Hill Giant", CounterType.P1P1, 1);
-        assertTappedCount("Swamp", true, 4);
+        assertPowerToughness(playerA, "Balduvian Bears", 5, 5);
+        assertPowerToughness(playerA, "Grizzly Bears", 3, 3);
+        assertTappedCount("Swamp", true, 5);
+    }
+
+    @Test
+    public void testCantCast() {
+        addCard(Zone.BATTLEFIELD, playerA, "Swamp", 5);
+        addCard(Zone.GRAVEYARD, playerB, "Balduvian Bears", 6);
+        addCard(Zone.GRAVEYARD, playerC, "Balduvian Bears", 6);
+        addCard(Zone.GRAVEYARD, playerD, "Balduvian Bears", 6);
+        addCard(Zone.BATTLEFIELD, playerA, "Balduvian Bears");
+        addCard(Zone.BATTLEFIELD, playerA, "Grizzly Bears");
+        addCard(Zone.HAND, playerA, "Spoils of War");
+
+        checkPlayableAbility("shouldn't be able to cast", 1, PhaseStep.PRECOMBAT_MAIN, playerA, "Cast Spoils of War", false);
+
+        setStrictChooseMode(true);
+        setStopAt(1, PhaseStep.PRECOMBAT_MAIN);
+        execute();
     }
 }
