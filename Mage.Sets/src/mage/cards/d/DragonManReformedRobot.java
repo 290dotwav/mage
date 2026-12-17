@@ -146,7 +146,7 @@ class DragonManReformedRobotCastEffect extends AsThoughEffectImpl {
         }
         Costs<Cost> costs = new CostsImpl<>();
         costs.add(new DiscardCardCost());
-        controller.setCastSourceIdWithAlternateMana(
+        controller.setCastSourceIdWithAlternateCosts(
                 objectId, card.getManaCost().copy(), costs,
                 MageIdentifier.DragonManReformedRobotAlternateCast
         );
