@@ -11,11 +11,7 @@ import mage.abilities.hint.common.EnduringStoryHint;
 import mage.abilities.keyword.StoriedAbility;
 import mage.cards.CardImpl;
 import mage.cards.CardSetInfo;
-import mage.constants.CardType;
-import mage.constants.Duration;
-import mage.constants.Outcome;
-import mage.constants.SubType;
-import mage.constants.SuperType;
+import mage.constants.*;
 import mage.counters.CounterType;
 import mage.game.Game;
 import mage.game.events.GameEvent;
@@ -26,7 +22,7 @@ import mage.util.CardUtil;
 import java.util.UUID;
 
 /**
- * @author Claude
+ * @author JayDi85
  */
 public final class BifurMelodicRider extends CardImpl {
 
@@ -39,7 +35,7 @@ public final class BifurMelodicRider extends CardImpl {
         this.power = new MageInt(4);
         this.toughness = new MageInt(5);
 
-        // Storied
+        // Storied (If you control three or more artifacts, legendaries, and/or Sagas, you have an enduring story for the rest of the game.)
         this.addAbility(new StoriedAbility());
 
         // Whenever Bifur enters or attacks, put a +1/+1 counter on target creature.
@@ -50,7 +46,8 @@ public final class BifurMelodicRider extends CardImpl {
         this.addAbility(ability);
 
         // As long as you have an enduring story, if a triggered ability of a Dwarf you control triggers, that ability triggers an additional time.
-        this.addAbility(new SimpleStaticAbility(new BifurMelodicRiderEffect()).addHint(EnduringStoryHint.instance));
+        this.addAbility(new SimpleStaticAbility(new BifurMelodicRiderEffect())
+                .addHint(EnduringStoryHint.instance));
     }
 
     private BifurMelodicRider(final BifurMelodicRider card) {
@@ -67,8 +64,8 @@ class BifurMelodicRiderEffect extends ReplacementEffectImpl {
 
     BifurMelodicRiderEffect() {
         super(Duration.WhileOnBattlefield, Outcome.Benefit);
-        staticText = "as long as you have an enduring story, if a triggered ability of a Dwarf you control " +
-                "triggers, that ability triggers an additional time";
+        staticText = "as long as you have an enduring story, if a triggered ability of a Dwarf you control triggers, " +
+                "that ability triggers an additional time";
     }
 
     private BifurMelodicRiderEffect(final BifurMelodicRiderEffect effect) {

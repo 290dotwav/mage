@@ -99,7 +99,8 @@ public enum MageIdentifier {
     AlienSymbiosisAlternateCast,
     InsideInformationAlternateCast,
     EyeOfDuskmantleAlternateCast,
-    AirbendingAlternateCast;
+    AirbendingAlternateCast,
+    QasaliAmbusherAlternateCast;
 
     /**
      * Additional text if there is need to differentiate two very similar effects
