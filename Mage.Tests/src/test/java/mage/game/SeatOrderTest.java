@@ -41,7 +41,7 @@ public class SeatOrderTest {
         options.setWinsNeeded(GAMES);
         options.setMullgianType(MulliganType.LONDON);
         match = seats.length > 2 ? new FreeForAllMatch(options) : new TwoPlayerMatch(options);
-        table = new Table(UUID.randomUUID(), gameType, "seats", "Ana", null, Arrays.asList(seats), null, match, new HashSet<>(), false);
+        table = new Table(UUID.randomUUID(), gameType, "seats", "Ana", null, Arrays.asList(seats), null, match, false);
     }
 
     /** Joins as a door join does (TableController.joinTable): the first free seat of his kind. */
@@ -149,7 +149,7 @@ public class SeatOrderTest {
         table.initGame();
         Assert.assertFalse(table.swapSeats(0, 1));
         Assert.assertFalse("no seat outside the table", new Table(UUID.randomUUID(), "Free For All", "t", "Ana", null,
-                Arrays.asList(PlayerType.HUMAN, PlayerType.HUMAN), null, new FreeForAllMatch(new MatchOptions("t", "Free For All", true)), new HashSet<>(), false).swapSeats(0, 2));
+                Arrays.asList(PlayerType.HUMAN, PlayerType.HUMAN), null, new FreeForAllMatch(new MatchOptions("t", "Free For All", true)), false).swapSeats(0, 2));
         Assert.assertEquals(Arrays.asList("Ana", "Bot1", "Bot2"), seats());
     }
 
