@@ -19,6 +19,7 @@ import org.apache.log4j.Logger;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
@@ -117,8 +118,14 @@ public class ChatManagerImpl implements ChatManager {
         if (chatId == null || !chatSessions.containsKey(chatId)) {
             return;
         }
+        ScheduledExecutorService timeoutExecutor = managerFactory.threadExecutor().getTimeoutExecutor();
+        if (timeoutExecutor == null) {
+            // no scheduler to hold it open (upstream's unit test managers): closed at once
+            destroyChatSession(chatId);
+            return;
+        }
         closingChats.add(chatId);
-        managerFactory.threadExecutor().getTimeoutExecutor()
+        timeoutExecutor
                 .schedule(() -> destroyChatSession(chatId), GAME_CHAT_OPEN_AFTER_END_SECS, TimeUnit.SECONDS);
     }
 
