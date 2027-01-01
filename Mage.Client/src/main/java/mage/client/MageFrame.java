@@ -203,6 +203,7 @@ public class MageFrame extends javax.swing.JFrame implements MageClient {
         }
 
         EDTExceptionHandler.registerExceptionHandler();
+        EdtCheckingRepaintManager.installFromSystemProperty(EdtCheckingRepaintManager.Mode.OFF); // -Dxmage.guiEdtCheck=off|warn|error
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
@@ -1444,11 +1445,7 @@ public class MageFrame extends javax.swing.JFrame implements MageClient {
                 }
             }
         };
-        if (SwingUtilities.isEventDispatchThread()) {
-            refresh.run();
-        } else {
-            SwingUtilities.invokeLater(refresh);
-        }
+        ThreadUtils.runInSwingThread(refresh);
     }
 
     public void prepareAndShowServerLobby() {
@@ -1550,11 +1547,7 @@ public class MageFrame extends javax.swing.JFrame implements MageClient {
     }
 
     public void showUserRequestDialog(final UserRequestMessage userRequestMessage) {
-        if (SwingUtilities.isEventDispatchThread()) {
-            innerShowUserRequestDialog(userRequestMessage);
-        } else {
-            SwingUtilities.invokeLater(() -> innerShowUserRequestDialog(userRequestMessage));
-        }
+        ThreadUtils.runInSwingThread(() -> innerShowUserRequestDialog(userRequestMessage));
     }
 
     private void innerShowUserRequestDialog(final UserRequestMessage userRequestMessage) {
@@ -1606,13 +1599,7 @@ public class MageFrame extends javax.swing.JFrame implements MageClient {
     }
 
     public void showErrorDialog(String errorType, String errorTitle, String errorText) {
-        if (SwingUtilities.isEventDispatchThread()) {
-            // calls from gui
-            errorDialog.showDialog(errorType, errorTitle, errorText);
-        } else {
-            // calls from another thread like download images or game events
-            SwingUtilities.invokeLater(() -> errorDialog.showDialog(errorType, errorTitle, errorText));
-        }
+        ThreadUtils.runInSwingThread(() -> errorDialog.showDialog(errorType, errorTitle, errorText));
     }
 
     public void showCollectionViewer() {
@@ -1920,11 +1907,7 @@ public class MageFrame extends javax.swing.JFrame implements MageClient {
             }
         };
 
-        if (SwingUtilities.isEventDispatchThread()) {
-            runOnExit.run();
-        } else {
-            SwingUtilities.invokeLater(runOnExit);
-        }
+        ThreadUtils.runInSwingThread(runOnExit);
     }
 
     @Override

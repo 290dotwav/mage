@@ -107,9 +107,9 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
     private int cardIndex;
     private DownloadLog downloadLog; // details of the last download (debug only)
 
-    private List<CardInfo> cardsAll;
-    private List<CardDownloadData> cardsMissing;
-    private List<CardDownloadData> cardsDownloadQueue;
+    private final List<CardInfo> cardsAll = Collections.synchronizedList(new ArrayList<>());
+    private final List<CardDownloadData> cardsMissing = Collections.synchronizedList(new ArrayList<>());
+    private final List<CardDownloadData> cardsDownloadQueue = Collections.synchronizedList(new ArrayList<>());
     private final List<CardDownloadData> customDownloadCards = Collections.synchronizedList(new ArrayList<>());
     private volatile String customDownloadTitle = "";
     private volatile boolean usedMissingDownloadMode = false;
@@ -171,10 +171,10 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
     }
 
     private static void startDownloadInternal(List<CardDownloadData> customCards, String titleHint, boolean usedMissingMode) {
-        if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(() -> startDownloadInternal(customCards, titleHint, usedMissingMode));
-            return;
-        }
+        ThreadUtils.runInSwingThread(() -> startDownloadInternalOnEdt(customCards, titleHint, usedMissingMode));
+    }
+
+    private static void startDownloadInternalOnEdt(List<CardDownloadData> customCards, String titleHint, boolean usedMissingMode) {
 
         // If Download Images is already open, focus it (and switch to used-missing mode if requested while idle)
         if (instance != null && (instance.uiDialog.isVisible() || instance.uiDialog.isIcon())) {
@@ -421,9 +421,11 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
     }
 
     private void updateGlobalMessageIfActive(String text) {
-        if (!isNeedCancel()) {
-            updateGlobalMessage(text);
-        }
+        SwingUtilities.invokeLater(() -> {
+            if (!isNeedCancel()) {
+                this.uiDialog.setGlobalInfo(text);
+            }
+        });
     }
 
     @Override
@@ -488,9 +490,6 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
         ThreadUtils.ensureRunInGUISwingThread();
 
         // init service and dialog
-        cardsAll = Collections.synchronizedList(new ArrayList<>());
-        cardsMissing = Collections.synchronizedList(new ArrayList<>());
-        cardsDownloadQueue = Collections.synchronizedList(new ArrayList<>());
         uiDialog = createDialog();
 
         // SOURCES - scryfall normal is default source
@@ -581,15 +580,10 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
         String storageModeLabel = ImageStorageType.fromSaveToZipFlag(PreferencesDialog.isSaveImagesToZip()).getShortDisplayName();
         String policyLabel = formatPolicyShortLabel(ImageStorageConfig.getFormatPolicy());
         String initialSummary = "Storage: " + truncatePathForStrip(activeDir) + "  |  " + storageModeLabel + "  |  Format: " + policyLabel;
-        if (SwingUtilities.isEventDispatchThread()) {
+        ThreadUtils.runInSwingThread(() -> {
             uiDialog.setStorageSummary(initialSummary, activeDir);
             uiDialog.setStorageWarning(null);
-        } else {
-            SwingUtilities.invokeLater(() -> {
-                uiDialog.setStorageSummary(initialSummary, activeDir);
-                uiDialog.setStorageWarning(null);
-            });
-        }
+        });
     }
 
     private static final class StorageStatusSnapshot {
@@ -948,7 +942,7 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
     }
 
     private void comboboxSourceSelected(ItemEvent evt) {
-        if (this.uiDialog.getSourcesCombo().isEnabled()) {
+        if (!this.downloadRunning && !this.loadingMissing && this.uiDialog.getSourcesCombo().isEnabled()) {
             this.lastDownloadStoppedByUser = false;
             selectedSource = ((DownloadSources) evt.getItem()).getSource();
             reloadSetsForSelectedSource();
@@ -958,7 +952,7 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
 
     @Override
     public void updateGlobalMessage(String text) {
-        this.uiDialog.setGlobalInfo(text);
+        ThreadUtils.runInSwingThread(() -> this.uiDialog.setGlobalInfo(text));
     }
 
     @Override
@@ -968,11 +962,13 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
 
     @Override
     public void updateProgressMessage(String text, int progressCurrent, int progressNeed) {
-        this.uiDialog.getProgressBar().setString(text);
+        ThreadUtils.runInSwingThread(() -> {
+            this.uiDialog.getProgressBar().setString(text);
 
-        // set values to 0 to disable progress bar
-        this.uiDialog.getProgressBar().setMaximum(progressNeed);
-        this.uiDialog.getProgressBar().setValue(progressCurrent);
+            // set values to 0 to disable progress bar
+            this.uiDialog.getProgressBar().setMaximum(progressNeed);
+            this.uiDialog.getProgressBar().setValue(progressCurrent);
+        });
     }
 
     private String getSetNameWithYear(ExpansionSet exp) {
@@ -1102,6 +1098,9 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
     }
 
     private void comboboxSetSelected(ItemEvent event) {
+        if (this.downloadRunning || this.loadingMissing || !this.uiDialog.getSetsCombo().isEnabled()) {
+            return;
+        }
         // Update the cards to download related to the selected set
         this.lastDownloadStoppedByUser = false;
         reloadCardsToDownload(event.getItem().toString());
@@ -1208,7 +1207,7 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
      * Expand the provided CardInfo records (plus optionally all tokens from TokenRepository) into CardDownloadData entries.
      */
     public static List<CardDownloadData> buildDownloadCatalog(List<CardInfo> allCards, boolean includeTokens) {
-        List<CardDownloadData> allCardsUrls = Collections.synchronizedList(new ArrayList<>());
+        List<CardDownloadData> allCardsUrls = new ArrayList<>();
         try {
             if (allCards != null) {
                 allCards.forEach(card -> {
@@ -1649,12 +1648,11 @@ public class DownloadPicturesService extends DefaultBoundedRangeModel implements
         });
         updateStatsProgress(total, total);
 
-        // workaround for fast remove
+        // workaround for fast remove (mutate in place without reallocating or replacing cardsMissing)
         Set<CardDownloadData> finished = new HashSet<>(downloadedCards);
-        this.cardsMissing = Collections.synchronizedList(this.cardsMissing.stream()
-                .filter(c -> !finished.contains(c))
-                .collect(Collectors.toList())
-        );
+        if (!finished.isEmpty()) {
+            this.cardsMissing.removeIf(finished::contains);
+        }
     }
 
     private final class DownloadTask implements Runnable {

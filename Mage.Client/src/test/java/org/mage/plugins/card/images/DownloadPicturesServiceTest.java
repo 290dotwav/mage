@@ -8,6 +8,7 @@ import mage.cards.MeldCard;
 import mage.cards.ModalDoubleFacedCard;
 import mage.cards.TransformingDoubleFacedCard;
 import mage.cards.repository.CardInfo;
+import mage.client.ClientGuiTestBase;
 import mage.client.dialog.DownloadImagesDialog;
 import mage.client.dialog.PreferencesDialog;
 import mage.client.remote.XmageURLConnection;
@@ -50,13 +51,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.*;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -101,7 +100,7 @@ import java.util.zip.ZipFile;
  *
  * @author JayDi85
  */
-public class DownloadPicturesServiceTest {
+public class DownloadPicturesServiceTest extends ClientGuiTestBase {
 
     private static final Logger logger = Logger.getLogger(DownloadPicturesServiceTest.class);
 
@@ -175,10 +174,44 @@ public class DownloadPicturesServiceTest {
                 // headless tests have no display screen
             }
         });
+        // Clear expected off-EDT Swing dirties from JInternalFrame super() before ensureRunInGUISwingThread() threw
+        consumeEdtViolations();
 
         // Positive case: constructing on the Swing EDT succeeds cleanly
         TestDownloadService service = createService(0);
         Assert.assertNotNull(service.getDialogForTests());
+    }
+
+    @Test
+    public void test_OffEdtMessageUpdates_DispatchOntoSwingThread() throws Exception {
+        Assert.assertFalse("test thread must not be the Swing EDT", SwingUtilities.isEventDispatchThread());
+
+        TestDownloadService service = createService(0);
+
+        // Worker / non-EDT updates must dispatch onto EDT instead of mutating Swing components off-EDT
+        service.updateGlobalMessage("Worker status");
+        service.updateProgressMessage("3 of 10", 3, 10);
+        drainSwing();
+
+        List<String> offEdtSites = consumeEdtViolations();
+        Assert.assertTrue("Off-EDT message updates must not mutate Swing components off EDT, saw: " + offEdtSites,
+                offEdtSites.isEmpty());
+        onSwing(() -> {
+            Assert.assertEquals("Worker status", service.getGlobalMessageForTests());
+            Assert.assertEquals("3 of 10", service.getDialogForTests().getProgressBar().getString());
+            Assert.assertEquals(3, service.getDialogForTests().getProgressBar().getValue());
+            Assert.assertEquals(10, service.getDialogForTests().getProgressBar().getMaximum());
+
+            // On-EDT updates apply immediately without queuing
+            service.updateGlobalMessage("Ready");
+            service.updateProgressMessage("Done", 10, 10);
+            Assert.assertEquals("Ready", service.getGlobalMessageForTests());
+            Assert.assertEquals("Done", service.getDialogForTests().getProgressBar().getString());
+            Assert.assertEquals(10, service.getDialogForTests().getProgressBar().getValue());
+            Assert.assertEquals(10, service.getDialogForTests().getProgressBar().getMaximum());
+        });
+        Assert.assertTrue("On-EDT updates must not trigger off-EDT mutations",
+                consumeEdtViolations().isEmpty());
     }
 
     @Test
@@ -1615,6 +1648,97 @@ public class DownloadPicturesServiceTest {
         });
     }
 
+    @Test
+    public void test_SetComboChangeDuringActiveDownload_IgnoredBySingleOperationLock() throws Exception {
+        // Real non-blocking UI scenario: user opens non-blocking set search (FastSearchUtil), starts a download
+        // (locking controls and setting downloadRunning=true), then confirms a set in the still-open search dialog,
+        // which calls comboSets.setSelectedIndex(...) even though comboSets is disabled.
+        // The single-operation lock must ignore that event so cardsDownloadQueue and cardsMissing are never mutated mid-download.
+        List<CardDownloadData> missing = new ArrayList<>();
+        missing.addAll(cards(SET_CODES[0], 0, 2));
+        missing.addAll(cards(SET_CODES[1], 0, 2));
+
+        CountDownLatch downloadEntered = new CountDownLatch(1);
+        CountDownLatch releaseDownload = new CountDownLatch(1);
+
+        TestDownloadService service = createService(0);
+        service.onDownload = card -> {
+            downloadEntered.countDown();
+            try {
+                releaseDownload.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        prepareDownload(service, new TestImageSource(), missing, 1);
+        Assert.assertEquals(4, service.getDownloadQueueForTests().size());
+
+        int[] tokensIndex = new int[]{-1};
+        onSwing(() -> {
+            javax.swing.JComboBox<Object> combo = service.getDialogForTests().getSetsCombo();
+            for (int i = 0; i < combo.getItemCount(); i++) {
+                if (String.valueOf(combo.getItemAt(i)).contains("TOKEN")) {
+                    tokensIndex[0] = i;
+                    break;
+                }
+            }
+            Assert.assertTrue("Sets combo must contain a TOKEN filter option", tokensIndex[0] > 0);
+            service.getDialogForTests().getStartButton().doClick();
+        });
+
+        try {
+            Assert.assertTrue("Download worker must start", downloadEntered.await(5, TimeUnit.SECONDS));
+
+            // Fire programmatic set selection while download is active and comboSets is disabled
+            onSwing(() -> {
+                Assert.assertFalse("Sets combo must be disabled while download is running",
+                        service.getDialogForTests().getSetsCombo().isEnabled());
+                service.getDialogForTests().getSetsCombo().setSelectedIndex(tokensIndex[0]);
+            });
+            Assert.assertEquals("Active download queue must not be cleared by set combo event mid-download",
+                    4, service.getDownloadQueueForTests().size());
+            String progressDuringDownload = onSwing(() -> service.getDialogForTests().getProgressBar().getString());
+            Assert.assertFalse("Progress bar must not reset to NOT STARTED during active download: " + progressDuringDownload,
+                    progressDuringDownload != null && progressDuringDownload.contains("NOT STARTED"));
+        } finally {
+            releaseDownload.countDown();
+        }
+
+        waitForEdt("download completes and re-enables Start button", service::isStartButtonEnabledForTests, 5000);
+        Assert.assertEquals("All 4 images must finish downloading", 4, service.finishedDownloads.get());
+        Assert.assertEquals("All 4 downloaded images must be removed from cardsMissing", 0, service.getCardsMissingForTests().size());
+
+        // Positive case: once idle, changing set selection to TOKEN filter updates cardsDownloadQueue normally
+        prepareDownload(service, new TestImageSource(), missing, 1);
+        Assert.assertEquals(4, service.getDownloadQueueForTests().size());
+        onSwing(() -> service.getDialogForTests().getSetsCombo().setSelectedIndex(tokensIndex[0]));
+        Assert.assertEquals("Idle set selection change to TOKEN filter must filter out non-token cards",
+                0, service.getDownloadQueueForTests().size());
+    }
+
+    @Test
+    public void test_RemoveDownloadedFromMissing_UpdatesListInPlaceWithoutReplacingReference() throws Exception {
+        // Removing downloaded entries on finish must compact cardsMissing in-place (no 90k list copy
+        // and no non-volatile field reassignment from the download thread).
+        List<CardDownloadData> missing = new ArrayList<>();
+        missing.addAll(cards(SET_CODES[0], 0, 2)); // downloadable
+        missing.addAll(cards("TSX", 0, 2)); // unsupported by source, must remain missing
+
+        TestDownloadService service = createService(0);
+        prepareDownload(service, new TestImageSource(), missing, DOWNLOAD_THREADS);
+        List<CardDownloadData> listRefBefore = service.getCardsMissingForTests();
+        Assert.assertEquals(4, listRefBefore.size());
+
+        service.run();
+        drainSwing();
+
+        Assert.assertSame("cardsMissing must be updated in-place without swapping list reference",
+                listRefBefore, service.getCardsMissingForTests());
+        Assert.assertEquals(2, service.getCardsMissingForTests().size());
+        Assert.assertTrue("Only unsupported TSX cards must remain missing",
+                service.getCardsMissingForTests().stream().allMatch(c -> "TSX".equals(c.getSet())));
+    }
+
     private List<CardDownloadData> cards(String setCode, int from, int to) {
         List<CardDownloadData> missingCards = new ArrayList<>();
         for (int i = from; i < to; i++) {
@@ -1641,43 +1765,6 @@ public class DownloadPicturesServiceTest {
      * @param inDownloadThread true - run the service in a separate thread like the app's start button does
      *                         (false - run in the current thread, same result)
      */
-    private static <T> T onSwing(Callable<T> task) throws Exception {
-        if (SwingUtilities.isEventDispatchThread()) {
-            return task.call();
-        }
-        AtomicReference<T> result = new AtomicReference<>();
-        AtomicReference<Throwable> error = new AtomicReference<>();
-        SwingUtilities.invokeAndWait(() -> {
-            try {
-                result.set(task.call());
-            } catch (Throwable t) {
-                error.set(t);
-            }
-        });
-        if (error.get() != null) {
-            if (error.get() instanceof Exception) {
-                throw (Exception) error.get();
-            }
-            if (error.get() instanceof Error) {
-                throw (Error) error.get();
-            }
-            throw new RuntimeException(error.get());
-        }
-        return result.get();
-    }
-
-    private static void onSwing(Runnable task) throws Exception {
-        onSwing(() -> {
-            task.run();
-            return null;
-        });
-    }
-
-    private static void drainSwing() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-        });
-    }
-
     private TestDownloadService createService(int imageDownloadMillis) throws Exception {
         return onSwing(() -> new TestDownloadService(imageDownloadMillis));
     }
