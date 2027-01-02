@@ -16,7 +16,11 @@ import org.mage.card.arcane.UI;
 import org.mage.plugins.card.utils.CardImageUtils;
 
 import javax.swing.*;
+import javax.swing.plaf.nimbus.NimbusLookAndFeel;
+import javax.swing.text.DefaultEditorKit;
 import java.awt.*;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.util.List;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -475,12 +479,18 @@ public final class GuiDisplayUtil {
         // https://docs.oracle.com/en/java/javase/23/docs/api/java.desktop/javax/swing/plaf/nimbus/doc-files/properties.html
 
         // enable nimbus
+        // Customize Nimbus InputMaps before UIManager.setLookAndFeel(nimbus): any existing
+        // TitledBorder listener fires during setLookAndFeel and caches unresolved LazyInputMap
+        // entries into NimbusLookAndFeel.compiledDefaults if bindings are modified afterward.
         try {
-            UIManager.setLookAndFeel("javax.swing.plaf.nimbus.NimbusLookAndFeel");
-        } catch (ClassNotFoundException
-                 | InstantiationException
-                 | IllegalAccessException
-                 | UnsupportedLookAndFeelException e) {
+            NimbusLookAndFeel nimbus = new NimbusLookAndFeel();
+            UIDefaults nimbusDefaults = nimbus.getDefaults();
+            clearSplitPaneFunctionKeys(nimbusDefaults);
+            if (isMacOS()) {
+                applyMacOSKeyBindings(nimbusDefaults);
+            }
+            UIManager.setLookAndFeel(nimbus);
+        } catch (UnsupportedLookAndFeelException e) {
             logger.error("Can't apply current theme: " + PreferencesDialog.getCurrentTheme() + " - " + e, e);
         }
 
@@ -531,5 +541,122 @@ public final class GuiDisplayUtil {
             refreshLookAndFeel(childWindow);
         }
         SwingUtilities.updateComponentTreeUI(window);
+    }
+
+    private static boolean isMacOS() {
+        String osName = System.getProperty("os.name", "");
+        return osName.toLowerCase(Locale.ENGLISH).contains("mac");
+    }
+
+    private static void clearSplitPaneFunctionKeys(UIDefaults defaults) {
+        // workaround to stop JSplitPane from eating F6 and F8 or any other function keys
+        InputMap map = getInputMap(defaults, "SplitPane.ancestorInputMap");
+        if (map != null) {
+            for (int vk = KeyEvent.VK_F2; vk <= KeyEvent.VK_F12; ++vk) {
+                map.remove(KeyStroke.getKeyStroke(vk, 0));
+            }
+        }
+    }
+
+    private static void applyMacOSKeyBindings(UIDefaults defaults) {
+        // all text components: clipboard, select all, and line start/end navigation
+        String[] textInputMaps = {
+                "TextField.focusInputMap",
+                "FormattedTextField.focusInputMap",
+                "PasswordField.focusInputMap",
+                "TextArea.focusInputMap",
+                "TextPane.focusInputMap",
+                "EditorPane.focusInputMap"
+        };
+        for (String key : textInputMaps) {
+            InputMap inputMap = getInputMap(defaults, key);
+            if (inputMap == null) {
+                continue;
+            }
+            addMacOSCommonTextBindings(inputMap);
+            if ("PasswordField.focusInputMap".equals(key)) {
+                // password fields intentionally avoid word-boundary navigation/deletion
+                addMacOSLineNavigationBindings(inputMap, InputEvent.ALT_DOWN_MASK);
+            } else {
+                addMacOSWordBindings(inputMap);
+            }
+        }
+
+        // multiline text components: document start/end navigation
+        String[] multilineTextInputMaps = {
+                "TextArea.focusInputMap",
+                "TextPane.focusInputMap",
+                "EditorPane.focusInputMap"
+        };
+        for (String key : multilineTextInputMaps) {
+            InputMap inputMap = getInputMap(defaults, key);
+            if (inputMap != null) {
+                addMacOSDocumentNavigationBindings(inputMap);
+            }
+        }
+
+        // tables, lists, and trees: clipboard and select all
+        String[] collectionInputMaps = {
+                "Table.ancestorInputMap",
+                "List.focusInputMap",
+                "Tree.focusInputMap"
+        };
+        for (String key : collectionInputMaps) {
+            InputMap inputMap = getInputMap(defaults, key);
+            if (inputMap != null) {
+                inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.META_DOWN_MASK), "copy");
+                inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_V, InputEvent.META_DOWN_MASK), "paste");
+                inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_X, InputEvent.META_DOWN_MASK), "cut");
+                inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_A, InputEvent.META_DOWN_MASK), "selectAll");
+            }
+        }
+    }
+
+    private static InputMap getInputMap(UIDefaults defaults, String key) {
+        Object value = defaults.get(key);
+        return value instanceof InputMap ? (InputMap) value : null;
+    }
+
+    private static void addMacOSCommonTextBindings(InputMap inputMap) {
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.META_DOWN_MASK), DefaultEditorKit.copyAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_V, InputEvent.META_DOWN_MASK), DefaultEditorKit.pasteAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_X, InputEvent.META_DOWN_MASK), DefaultEditorKit.cutAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_A, InputEvent.META_DOWN_MASK), DefaultEditorKit.selectAllAction);
+        addMacOSLineNavigationBindings(inputMap, InputEvent.META_DOWN_MASK);
+    }
+
+    private static void addMacOSLineNavigationBindings(InputMap inputMap, int modifier) {
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, modifier), DefaultEditorKit.beginLineAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_LEFT, modifier), DefaultEditorKit.beginLineAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, modifier), DefaultEditorKit.endLineAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_RIGHT, modifier), DefaultEditorKit.endLineAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.SHIFT_DOWN_MASK | modifier), DefaultEditorKit.selectionBeginLineAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_LEFT, InputEvent.SHIFT_DOWN_MASK | modifier), DefaultEditorKit.selectionBeginLineAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.SHIFT_DOWN_MASK | modifier), DefaultEditorKit.selectionEndLineAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_RIGHT, InputEvent.SHIFT_DOWN_MASK | modifier), DefaultEditorKit.selectionEndLineAction);
+    }
+
+    private static void addMacOSWordBindings(InputMap inputMap) {
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.ALT_DOWN_MASK), DefaultEditorKit.previousWordAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_LEFT, InputEvent.ALT_DOWN_MASK), DefaultEditorKit.previousWordAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.ALT_DOWN_MASK), DefaultEditorKit.nextWordAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_RIGHT, InputEvent.ALT_DOWN_MASK), DefaultEditorKit.nextWordAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.SHIFT_DOWN_MASK | InputEvent.ALT_DOWN_MASK), DefaultEditorKit.selectionPreviousWordAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_LEFT, InputEvent.SHIFT_DOWN_MASK | InputEvent.ALT_DOWN_MASK), DefaultEditorKit.selectionPreviousWordAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.SHIFT_DOWN_MASK | InputEvent.ALT_DOWN_MASK), DefaultEditorKit.selectionNextWordAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_RIGHT, InputEvent.SHIFT_DOWN_MASK | InputEvent.ALT_DOWN_MASK), DefaultEditorKit.selectionNextWordAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, InputEvent.ALT_DOWN_MASK), DefaultEditorKit.deletePrevWordAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, InputEvent.ALT_DOWN_MASK), DefaultEditorKit.deleteNextWordAction);
+    }
+
+    private static void addMacOSDocumentNavigationBindings(InputMap inputMap) {
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.META_DOWN_MASK), DefaultEditorKit.beginAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_UP, InputEvent.META_DOWN_MASK), DefaultEditorKit.beginAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.META_DOWN_MASK), DefaultEditorKit.endAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_DOWN, InputEvent.META_DOWN_MASK), DefaultEditorKit.endAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.SHIFT_DOWN_MASK | InputEvent.META_DOWN_MASK), DefaultEditorKit.selectionBeginAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_UP, InputEvent.SHIFT_DOWN_MASK | InputEvent.META_DOWN_MASK), DefaultEditorKit.selectionBeginAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.SHIFT_DOWN_MASK | InputEvent.META_DOWN_MASK), DefaultEditorKit.selectionEndAction);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_DOWN, InputEvent.SHIFT_DOWN_MASK | InputEvent.META_DOWN_MASK), DefaultEditorKit.selectionEndAction);
     }
 }

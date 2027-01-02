@@ -91,7 +91,6 @@ class ExpropriateEffect extends OneShotEffect {
         List<Permanent> toSteal = new ArrayList<>();
         for (UUID playerId : vote.getVotedFor(false)) {
             int moneyCount = vote.getVotes(playerId).stream().mapToInt(x -> x ? 0 : 1).sum();
-            // "choose a permanent owned by the voter": its owner, not whoever controls it now
             FilterPermanent filter = new FilterPermanent();
             filter.add(new OwnerIdPredicate(playerId));
             moneyCount = Math.min(game.getBattlefield().count(
